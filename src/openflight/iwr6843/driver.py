@@ -649,6 +649,20 @@ class IWR6843Radar:
         """
         return self._set_track_cfg_sub_mode(f"trackCfg ballSnr {snr:g}", refusal_ok=snr == 0.0)
 
+    def set_fit_geometry(self, radar_height_m: float, tee_ball_height_m: float) -> bool:
+        """``trackCfg fitGeom``: the antenna and ball heights above the floor that the
+        board's ball direction fit measures the tee and the floor reflection from
+        (``BoardCalibration.fit_geometry_args``; 0 keeps a value's firmware default).
+
+        Kept by the firmware across ``triggerCfg`` and ``sensorStart``; the next
+        ``triggerCfg`` applies it. Firmware before 1.0.5 has no such sub-mode and keeps
+        its built-in 0.152 m and 0.04 m: a refusal (``Error`` or ``not recognized``)
+        returns False for any values. Silence raises RuntimeError.
+        """
+        return self._set_track_cfg_sub_mode(
+            f"trackCfg fitGeom {radar_height_m:g} {tee_ball_height_m:g}", refusal_ok=True
+        )
+
     def set_radar_cal(self, args: tuple[float, ...]) -> bool:
         """``trackCfg cal``: the attitude and baseline zeros (``BoardCalibration.cal_args``).
 

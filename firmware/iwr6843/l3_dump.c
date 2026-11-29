@@ -494,6 +494,14 @@ static l3_ball_track_t     gBallTrack;
  * sensorStart, as the band is. */
 static float               gBallSnr;
 #define L3_BALL_SNR_MAX 1.0e6F
+/* "trackCfg fitGeom <radarHeightM> <teeBallHeightM>": the antenna and the ball
+ * above the floor, for the ball direction fit's tee and floor reflection; 0
+ * keeps a value's l3_ball_fit_cfg_defaults. Kept across triggerCfg and
+ * sensorStart, as the ball snr is; l3_clubTrackConfigure applies them. */
+static float               gFitRadarHeightM;
+static float               gFitTeeBallHeightM;
+#define L3_FIT_GEOM_MIN_M 0.01F
+#define L3_FIT_GEOM_MAX_M 1.0F
 static l3_launch_t         gLaunch;
 static uint32_t            gPostTimestampUs;   /* time of the newest post frame scored */
 static uint32_t            gPostFramesScored;
@@ -3498,6 +3506,12 @@ static void l3_clubTrackConfigure(void)
     /* The ball track shares the club track's geometry; the shot machine
      * gives the ball tracker the whole post movie. */
     l3_ball_track_cfg_defaults(&gBallTrackCfg);
+    if (gFitRadarHeightM > 0.0F) {
+        gBallTrackCfg.fit.radarHeightM = gFitRadarHeightM;
+    }
+    if (gFitTeeBallHeightM > 0.0F) {
+        gBallTrackCfg.fit.teeBallHeightM = gFitTeeBallHeightM;
+    }
     gBallTrackCfg.core.binWidthM = cfg.binWidthM;
     gBallTrackCfg.core.velocitySpanMps = cfg.velocitySpanMps;
     gBallTrackCfg.core.cal = gRadarCal;
@@ -5202,11 +5216,36 @@ static int32_t l3_cli_trackCfgBallSnr(int32_t argc, char *argv[])
     return 0;
 }
 
+/* A trackCfg fitGeom height: 0 (the default) or inside the bounds. NaN is neither. */
+static int32_t l3_fitGeomValid(float value)
+{
+    return (value == 0.0F) || (value >= L3_FIT_GEOM_MIN_M && value <= L3_FIT_GEOM_MAX_M);
+}
+
+/* "trackCfg fitGeom <radarHeightM> <teeBallHeightM>": the mount the ball
+ * direction fit measures the tee and the floor reflection from, metres above
+ * the floor; 0 restores a value's firmware default (l3_ball_fit_cfg_defaults:
+ * 0.152 and 0.04). The next triggerCfg applies them (l3_clubTrackConfigure). */
+static int32_t l3_cli_trackCfgFitGeom(int32_t argc, char *argv[])
+{
+    float values[2];
+
+    if (l3_parseFloats(argc, argv, 2, 2U, values) != 0 ||
+        !l3_fitGeomValid(values[0]) || !l3_fitGeomValid(values[1])) {
+        CLI_write("Error: trackCfg fitGeom <radarHeightM> <teeBallHeightM: 0 = default, 0.01..1>\n");
+        return -1;
+    }
+    gFitRadarHeightM = values[0];
+    gFitTeeBallHeightM = values[1];
+    CLI_write("Done\n");
+    return 0;
+}
+
 /* CLI "trackCfg <loopPeriodS> <rangeResM> <maxRangeM> <clubLoM> <clubHiM>":
  * the rig limits from IWR6843Runtime.track_config_command. maxRangeM of 0
  * disables the net clamp; clubHiM <= clubLoM disables the club cells.
  * Sub-modes cal, elem, impact and impactFit configure the geometry stack above;
- * ballSnr the ball tracker's threshold. */
+ * ballSnr the ball tracker's threshold; fitGeom the ball fit's mount heights. */
 static int32_t l3_cli_trackCfg(int32_t argc, char *argv[])
 {
     double values[5];
@@ -5234,6 +5273,9 @@ static int32_t l3_cli_trackCfg(int32_t argc, char *argv[])
     if (argc >= 2 && strcmp(argv[1], "ballSnr") == 0) {
         return l3_cli_trackCfgBallSnr(argc, argv);
     }
+    if (argc >= 2 && strcmp(argv[1], "fitGeom") == 0) {
+        return l3_cli_trackCfgFitGeom(argc, argv);
+    }
     if (argc == 3 && strcmp(argv[1], "subbin") == 0) {
         /* "trackCfg subbin centroid|parabolic": how targets read their
          * sub-bin range (l3_observation.h). */
@@ -5250,7 +5292,8 @@ static int32_t l3_cli_trackCfg(int32_t argc, char *argv[])
     }
     if (argc != 6) {
         CLI_write("Error: trackCfg <loopPeriodS> <rangeResM> <maxRangeM> <clubLoM> <clubHiM> "
-                  "| cal ... | elem ... | impact ... | impactFit ... | ballSnr ... | subbin ...\n");
+                  "| cal ... | elem ... | impact ... | impactFit ... | ballSnr ... | fitGeom ... "
+                  "| subbin ...\n");
         return -1;
     }
     for (i = 0; i < 5; i++) {

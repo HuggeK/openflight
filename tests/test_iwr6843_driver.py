@@ -857,3 +857,37 @@ def test_calibration_on_a_silent_board_fails(monkeypatch):
         radar.set_elements((0.28,) + (0.0,) * 7, (0.95,) + (1.0,) * 7)
     with pytest.raises(RuntimeError, match="did not acknowledge"):
         radar.set_radar_cal((10.4, 0, 0, 0, 0, 0.066))
+
+
+def test_set_fit_geometry_sends_the_track_cfg_sub_mode(monkeypatch):
+    """The ball direction fit's mount heights ride trackCfg like the ball snr."""
+    radar = IWR6843Radar.__new__(IWR6843Radar)
+    calls = []
+    monkeypatch.setattr(
+        radar, "cmd", lambda command, window: calls.append((command, window)) or "Done\n"
+    )
+
+    assert radar.set_fit_geometry(0.0525, 0.061) is True
+    assert radar.set_fit_geometry(0.0, 0.0) is True
+
+    assert [command for command, _ in calls] == [
+        "trackCfg fitGeom 0.0525 0.061",
+        "trackCfg fitGeom 0 0",
+    ]
+
+
+@pytest.mark.parametrize("reply", ["Error: unknown\n", "'trackCfg' is not recognized\n"])
+def test_set_fit_geometry_on_firmware_without_it_returns_false(monkeypatch, reply):
+    """1.0.4 and older keep the fit's built-in 0.152 m / 0.04 m: not an error."""
+    radar = IWR6843Radar.__new__(IWR6843Radar)
+    monkeypatch.setattr(radar, "cmd", lambda *_args, **_kwargs: reply)
+
+    assert radar.set_fit_geometry(0.0525, 0.061) is False
+
+
+def test_set_fit_geometry_on_a_silent_board_fails(monkeypatch):
+    radar = IWR6843Radar.__new__(IWR6843Radar)
+    monkeypatch.setattr(radar, "cmd", lambda *_args, **_kwargs: "")
+
+    with pytest.raises(RuntimeError, match="did not acknowledge"):
+        radar.set_fit_geometry(0.0525, 0.061)

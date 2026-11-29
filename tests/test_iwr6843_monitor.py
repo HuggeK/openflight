@@ -108,6 +108,10 @@ class FakeRadar:
         """The monitor sends the board calibration (identity included) at every start."""
         return True
 
+    def set_fit_geometry(self, radar_height_m, tee_ball_height_m):
+        """The monitor sends the ball fit's mount heights (0: defaults) at every start."""
+        return True
+
     def set_elements(self, phases, gains):
         return True
 
@@ -1379,6 +1383,7 @@ class TeeBandRadar(FakeRadar):
         self.band_error = band_error
         self.band_supported = band_supported
         self.cal_supported = cal_supported
+        self.fit_geometry_supported = True
 
     def send_config(self, path: str, lines=None):
         super().send_config(path, lines)
@@ -1397,6 +1402,10 @@ class TeeBandRadar(FakeRadar):
     def set_elements(self, phases, gains):
         self.events.append(("elem", tuple(phases)))
         return self.cal_supported
+
+    def set_fit_geometry(self, radar_height_m, tee_ball_height_m):
+        self.events.append(("fitgeom", (radar_height_m, tee_ball_height_m)))
+        return self.fit_geometry_supported
 
 
 def _tee_band_monitor(tmp_path, radar, **kwargs):
@@ -1865,3 +1874,49 @@ def test_the_veto_needs_the_self_trigger(tmp_path):
             button_factory=FakeButton,
             veto_no_ball=True,
         )
+
+
+def test_the_ball_fit_heights_are_sent_after_the_calibration(tmp_path):
+    """Firmware 1.0.5: the board's ball direction fit measures the tee and the
+    floor reflection from the measured mount, not its built-in 0.152 / 0.04 m."""
+    from dataclasses import replace
+
+    radar = TeeBandRadar(_raw_dump())
+    board = replace(
+        BoardCalibration.from_file("config/iwr6843_calibration_reference.json"),
+        radar_height_m=0.0525,
+        tee_ball_height_m=0.061,
+    )
+    monitor = _tee_band_monitor(tmp_path, radar, board_calibration=board)
+    monitor.start(armed=False)
+    try:
+        kinds = [kind for kind, _ in radar.events]
+        assert kinds.index("elem") < kinds.index("fitgeom")
+        assert radar.events[kinds.index("fitgeom")][1] == pytest.approx((0.0525, 0.061))
+    finally:
+        monitor.stop()
+
+
+def test_no_calibration_sends_zero_heights_so_a_restart_restores_the_defaults(tmp_path):
+    radar = TeeBandRadar(_raw_dump())
+    monitor = _tee_band_monitor(tmp_path, radar)
+    monitor.start(armed=False)
+    try:
+        heights = next(args for kind, args in radar.events if kind == "fitgeom")
+        assert heights == (0.0, 0.0)
+    finally:
+        monitor.stop()
+
+
+def test_firmware_without_the_fit_heights_logs_and_continues(tmp_path, caplog):
+    radar = TeeBandRadar(_raw_dump())
+    radar.fit_geometry_supported = False
+    board = BoardCalibration.from_file("config/iwr6843_calibration_reference.json")
+    monitor = _tee_band_monitor(tmp_path, radar, board_calibration=board)
+    with caplog.at_level(logging.INFO, logger="openflight.iwr6843.monitor"):
+        monitor.start(armed=False)
+    try:
+        assert monitor._running  # pylint: disable=protected-access
+        assert any("trackCfg fitGeom" in r.getMessage() for r in caplog.records)
+    finally:
+        monitor.stop()

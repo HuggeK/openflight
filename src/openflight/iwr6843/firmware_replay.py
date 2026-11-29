@@ -417,6 +417,7 @@ class LaunchSummary:
     angles_accepted: int = 0
     angle_rms_deg: float | None = None  # None when the direction fit kept no angles
     angle_why: str = "none"  # l3_ball_fit_why_name: why the angles are (not) valid
+    angle_edge: str = "none"  # l3_ball_fit_edge_name: the search limit a grid-edge fit hit
 
 
 @dataclass(frozen=True)
@@ -731,6 +732,7 @@ def _launch_summary(launch: fw.Launch) -> LaunchSummary | None:
         angles_accepted=int(launch.anglesAccepted),
         angle_rms_deg=math.degrees(launch.angleRmsRad) if launch.anglesAccepted else None,
         angle_why=fw.BALL_FIT_WHY_NAMES[launch.angleWhy],
+        angle_edge=fw.ball_fit_edge_name(launch.angleEdge),
     )
 
 
@@ -2393,7 +2395,9 @@ def _launch_line(result: ReplayResult) -> str:
         f"launch: {launch.points} points, ball speed {launch.speed_mps:.1f} m/s "
         f"(radial {launch.radial_speed_mps:.1f}), hla {hla}, vla {vla}, "
         f"residual {1000 * launch.residual_m:.1f} mm, confidence {launch.confidence:.2f}, "
-        f"why={launch.angle_why} angles={launch.angles_accepted}"
+        f"why={launch.angle_why}"
+        f"{'' if launch.angle_edge == 'none' else f' edge={launch.angle_edge}'}"
+        f" angles={launch.angles_accepted}"
     )
 
 

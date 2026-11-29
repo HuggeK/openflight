@@ -63,6 +63,15 @@ enum {
     L3_BALL_FIT_WHY_COUNT
 };
 
+/* Which search limit a grid-edge fit sat on: one bit per limit, so a corner
+ * sets two. Zero for every other outcome. */
+enum {
+    L3_BALL_FIT_EDGE_HLA_MIN = 0x01,
+    L3_BALL_FIT_EDGE_HLA_MAX = 0x02,
+    L3_BALL_FIT_EDGE_VLA_MIN = 0x04,
+    L3_BALL_FIT_EDGE_VLA_MAX = 0x08
+};
+
 typedef struct {
     float     hlaRad;         /* horizontal launch, positive right */
     float     vlaRad;         /* vertical launch, positive up */
@@ -75,6 +84,7 @@ typedef struct {
     uint32_t  evaluations;    /* candidate directions scored */
     uint8_t   valid;
     uint8_t   why;            /* L3_BALL_FIT_WHY_* */
+    uint8_t   edge;           /* L3_BALL_FIT_EDGE_* bits when why is grid_edge, else 0 */
 } l3_ball_fit_t;
 
 void l3_ball_fit_cfg_defaults(l3_ball_fit_cfg_t *cfg);
@@ -89,5 +99,7 @@ void l3_ball_fit_direction(float hlaRad, float vlaRad, l3_vec3_t *u);
 uint32_t l3_ball_fit_run(const l3_ball_fit_cfg_t *cfg, const l3_vec3_t *origin,
                          l3_club_track_t *core, l3_ball_fit_t *out);
 const char *l3_ball_fit_why_name(uint8_t why);
+/* "none", "hla_min", ..., "hla_max+vla_max": the L3_BALL_FIT_EDGE_* bits, HLA first. */
+const char *l3_ball_fit_edge_name(uint8_t edge);
 
 #endif /* L3_BALL_FIT_H */

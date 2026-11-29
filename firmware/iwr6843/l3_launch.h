@@ -25,13 +25,15 @@ typedef struct {
     uint8_t   vlaValid;
     uint8_t   anglesAccepted;     /* ball points whose angles the direction fit kept */
     uint8_t   angleWhy;           /* L3_BALL_FIT_WHY_*: none until l3_ball_track_reconstruct */
+    uint8_t   angleEdge;          /* L3_BALL_FIT_EDGE_* bits when angleWhy is grid_edge */
 } l3_launch_t;
 
 /* The launch from a delivery fit over the ball's points: the fitted line is
  * anchored at its newest point, so it is walked back to impactTimestampUs. */
 void l3_launch_from_delivery(const l3_delivery_t *fit, uint32_t impactTimestampUs,
                              l3_launch_t *out);
-/* "launch points=5 speed=61.20 radial=58.90 hla=1.20 vla=12.40 residualmm=... conf=... angles=6 rms=3.10 why=ok valid=shv" */
+/* "launch points=5 speed=61.20 radial=58.90 hla=1.20 vla=12.40 residualmm=... conf=... angles=6 rms=3.10 why=ok valid=shv";
+ * a grid-edge fit adds the limit after the why: "why=grid_edge edge=vla_max valid=..." */
 int32_t l3_launch_format(const l3_launch_t *launch, char *out, uint32_t cap);
 
 #endif /* L3_LAUNCH_H */

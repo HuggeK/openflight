@@ -8,6 +8,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **IWR6843 ball fit mount heights (`trackCfg fitGeom`, firmware 1.0.5).** The
+  board's ball direction fit measured the tee and the floor reflection from a
+  built-in 0.152 m antenna and 0.04 m ball, whatever the mount. The Pi now
+  sends the calibration's radar height (or `--iwr6843-radar-height-m`) and
+  `--iwr6843-ball-height-m` at every start, before `triggerCfg`; `0 0` keeps
+  the defaults, and firmware before 1.0.5 refuses it and keeps them (logged).
+  The replay's board overrides carry the ball height too.
+- **Which search limit the ball direction fit hit (firmware 1.0.5).** A
+  `grid_edge` fit now records the limit (`hla_min`, `hla_max`, `vla_min`,
+  `vla_max`, or two at a corner) in `l3_ball_fit_t.edge` and the launch's
+  `angleEdge`; `triggerLog shot` prints `why=grid_edge edge=vla_max`, and the
+  replay's `LaunchSummary.angle_edge` and launch line show it. Replaying
+  2026-11-01 and 2026-11-21..25 captures, grid edge was the most common reason
+  the board gave no launch angles. The result packet is unchanged.
 - **IWR6843 swing zone, in replay only.** `firmware/iwr6843/l3_zone.c`
   judges a club point against a corridor around the tee (along the target
   line, either side of it, between two heights) and names every limit it

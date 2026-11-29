@@ -645,6 +645,20 @@ class IWR6843CaptureMonitor:
                 "applied: onboard launch angles, club path and angle of attack are "
                 "uncalibrated and will not be used this session"
             )
+        # Always sent, 0 0 included: the firmware keeps the heights across
+        # sensorStart. Sent before triggerCfg, which applies them to the ball fit.
+        radar_height_m, tee_ball_height_m = board.fit_geometry_args
+        if self.radar.set_fit_geometry(radar_height_m, tee_ball_height_m):
+            logger.info(
+                "[IWR6843] Ball fit heights: radar %.4f m, ball %.4f m (trackCfg fitGeom; 0 = default)",
+                radar_height_m,
+                tee_ball_height_m,
+            )
+        else:
+            logger.info(
+                "[IWR6843] Firmware has no trackCfg fitGeom (before 1.0.5): the ball "
+                "direction fit keeps its built-in 0.152 m radar and 0.04 m ball heights"
+            )
         if self._onboard_track_config is not None:
             self._configure_onboard_tracking(self._onboard_track_config)
         self._apply_self_trigger()

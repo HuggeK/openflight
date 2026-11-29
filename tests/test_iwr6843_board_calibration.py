@@ -80,7 +80,10 @@ def test_the_calibrated_radar_height_reaches_the_ball_fit():
     cal = Calibration.load(REFERENCE)
     cal.meta["radar_height_m"] = 0.21
     board = BoardCalibration.from_calibration(cal)
-    assert board.tunable_overrides() == {"ball.fit.radarHeightM": pytest.approx(0.21)}
+    assert board.tunable_overrides() == {
+        "ball.fit.radarHeightM": pytest.approx(0.21),
+        "ball.fit.teeBallHeightM": pytest.approx(cal.tee_ball_height_m),
+    }
     config = ReplayConfig(tee_bin=34, overrides=board.tunable_overrides())
     assert config.overrides["ball.fit.radarHeightM"] == pytest.approx(0.21)
 
@@ -90,7 +93,7 @@ def test_a_radar_height_outside_the_tunable_bounds_is_skipped_with_a_warning(cap
     cal.meta["radar_height_m"] = 1.5
     board = BoardCalibration.from_calibration(cal)
     with caplog.at_level("WARNING"):
-        assert board.tunable_overrides() == {}
+        assert "ball.fit.radarHeightM" not in board.tunable_overrides()
     assert "radar height" in caplog.text
 
 
@@ -125,3 +128,30 @@ def test_the_board_file_lives_with_the_other_machine_settings():
     from openflight.iwr6843.calibration import BOARD_CAL_PATH
 
     assert BOARD_CAL_PATH == Path.home() / ".config" / "openflight" / "iwr6843_calibration.json"
+
+
+def test_the_ball_height_reaches_the_board_beside_the_radar_height():
+    cal = Calibration.load(REFERENCE)
+    cal.tee_ball_height_m = 0.061
+    cal.meta["radar_height_m"] = 0.0525
+    board = BoardCalibration.from_calibration(cal)
+    assert board.radar_height_m == pytest.approx(0.0525)
+    assert board.tee_ball_height_m == pytest.approx(0.061)
+    assert board.fit_geometry_args == pytest.approx((0.0525, 0.061))
+    assert board.to_dict()["tee_ball_height_m"] == pytest.approx(0.061)
+
+
+def test_the_identity_keeps_the_fits_own_default_heights():
+    """0 on the board means "keep the firmware default", so a board with no
+    calibration sends nothing it would not have used anyway."""
+    assert BoardCalibration.identity().fit_geometry_args == (0.0, 0.0)
+
+
+def test_the_replay_takes_the_ball_height_too():
+    cal = Calibration.load(REFERENCE)
+    cal.tee_ball_height_m = 0.061
+    cal.meta["radar_height_m"] = 0.0525
+    overrides = BoardCalibration.from_calibration(cal).tunable_overrides()
+    assert overrides == pytest.approx(
+        {"ball.fit.radarHeightM": 0.0525, "ball.fit.teeBallHeightM": 0.061}
+    )

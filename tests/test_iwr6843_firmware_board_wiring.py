@@ -563,3 +563,35 @@ def test_the_clubs_claim_reaches_the_ball_history_after_the_club_follow():
     assert "gClubTrack.lastTargetIndex" in ball_track[note : note + 120]
     between = ball_track[club:note]
     assert "l3_ball_track_update_joint" not in between and between.count(";") == 1
+
+
+def test_fit_geometry_is_a_track_cfg_sub_mode():
+    """The ball direction fit's mount heights (firmware 1.0.5): the antenna and
+    the ball above the floor, 0 restoring a value's default."""
+    track_cfg = body("l3_cli_trackCfg")
+    assert 'strcmp(argv[1], "fitGeom") == 0' in track_cfg
+    assert "return l3_cli_trackCfgFitGeom(argc, argv);" in track_cfg
+    handler = body("l3_cli_trackCfgFitGeom")
+    assert "l3_parseFloats(argc, argv, 2, 2U, values) != 0" in handler
+    # 0 is the default; otherwise inside the bounds. NaN fails both and is refused.
+    assert "l3_fitGeomValid(values[0])" in handler and "l3_fitGeomValid(values[1])" in handler
+    assert "gFitRadarHeightM = values[0];" in handler
+    assert "gFitTeeBallHeightM = values[1];" in handler
+    valid = body("l3_fitGeomValid")
+    assert "value == 0.0F" in valid
+    assert "value >= L3_FIT_GEOM_MIN_M && value <= L3_FIT_GEOM_MAX_M" in valid
+    assert "static float               gFitRadarHeightM;" in SOURCE
+    assert "static float               gFitTeeBallHeightM;" in SOURCE
+    assert "#define L3_FIT_GEOM_MIN_M 0.01F" in SOURCE
+    assert "#define L3_FIT_GEOM_MAX_M 1.0F" in SOURCE
+
+
+def test_the_fit_geometry_overrides_the_defaults_when_the_ball_track_is_configured():
+    configure = body("l3_clubTrackConfigure")
+    defaults = configure.index("l3_ball_track_cfg_defaults(&gBallTrackCfg);")
+    radar = configure.index("gBallTrackCfg.fit.radarHeightM = gFitRadarHeightM;")
+    ball = configure.index("gBallTrackCfg.fit.teeBallHeightM = gFitTeeBallHeightM;")
+    init = configure.index("l3_ball_track_init(&gBallTrack, &gBallTrackCfg);")
+    assert defaults < radar < init and defaults < ball < init
+    assert "if (gFitRadarHeightM > 0.0F)" in configure
+    assert "if (gFitTeeBallHeightM > 0.0F)" in configure

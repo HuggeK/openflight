@@ -17,6 +17,14 @@ static const char *const kWhyNames[L3_BALL_FIT_WHY_COUNT] = {
     "none", "ok", "few_angles", "scatter", "grid_edge", "no_tee", "uncertain"
 };
 
+/* Indexed by the L3_BALL_FIT_EDGE_* bits, HLA before VLA, min before max. */
+static const char *const kEdgeNames[16] = {
+    "none", "hla_min", "hla_max", "hla_min+hla_max", "vla_min", "hla_min+vla_min",
+    "hla_max+vla_min", "hla_min+hla_max+vla_min", "vla_max", "hla_min+vla_max",
+    "hla_max+vla_max", "hla_min+hla_max+vla_max", "vla_min+vla_max", "hla_min+vla_min+vla_max",
+    "hla_max+vla_min+vla_max", "hla_min+hla_max+vla_min+vla_max"
+};
+
 /* One held point, as the fit reads it. */
 typedef struct {
     l3_vec3_t m;      /* measured direction (unit), golf frame */
@@ -96,6 +104,11 @@ void l3_ball_fit_direction(float hlaRad, float vlaRad, l3_vec3_t *u)
 const char *l3_ball_fit_why_name(uint8_t why)
 {
     return (why < L3_BALL_FIT_WHY_COUNT) ? kWhyNames[why] : "?";
+}
+
+const char *l3_ball_fit_edge_name(uint8_t edge)
+{
+    return (edge < 16U) ? kEdgeNames[edge] : "?";
 }
 
 /* The tee: the origin's slant range and bearing, at the ball's height. */
@@ -307,6 +320,7 @@ uint32_t l3_ball_fit_run(const l3_ball_fit_cfg_t *cfg, const l3_vec3_t *origin,
                                                                        : cfg->minAccepted;
     uint32_t i;
     uint32_t curved;
+    uint8_t edge = 0U;
 
     memset(out, 0, sizeof(*out));
     memset(obs, 0, sizeof(obs));
@@ -396,11 +410,20 @@ uint32_t l3_ball_fit_run(const l3_ball_fit_cfg_t *cfg, const l3_vec3_t *origin,
     curved = l3_ball_fit_sigmas(cfg, &out->tee, obs, n, out->rmsRad, out->accepted, out->hlaRad, out->vlaRad,
                                 &out->hlaSigmaRad, &out->vlaSigmaRad);
     out->evaluations += L3_BALL_FIT_CURV_EVALS;
-    if (out->hlaRad <= cfg->hlaMinRad + L3_BALL_FIT_EDGE_RAD ||
-        out->hlaRad >= cfg->hlaMaxRad - L3_BALL_FIT_EDGE_RAD ||
-        out->vlaRad <= cfg->vlaMinRad + L3_BALL_FIT_EDGE_RAD ||
-        out->vlaRad >= cfg->vlaMaxRad - L3_BALL_FIT_EDGE_RAD) {
-        return l3_ball_fit_fail(core, out, L3_BALL_FIT_WHY_GRID_EDGE);
+    if (out->hlaRad <= cfg->hlaMinRad + L3_BALL_FIT_EDGE_RAD) {
+        edge |= L3_BALL_FIT_EDGE_HLA_MIN;
+    } else if (out->hlaRad >= cfg->hlaMaxRad - L3_BALL_FIT_EDGE_RAD) {
+        edge |= L3_BALL_FIT_EDGE_HLA_MAX;
+    }
+    if (out->vlaRad <= cfg->vlaMinRad + L3_BALL_FIT_EDGE_RAD) {
+        edge |= L3_BALL_FIT_EDGE_VLA_MIN;
+    } else if (out->vlaRad >= cfg->vlaMaxRad - L3_BALL_FIT_EDGE_RAD) {
+        edge |= L3_BALL_FIT_EDGE_VLA_MAX;
+    }
+    if (edge != 0U) {
+        (void)l3_ball_fit_fail(core, out, L3_BALL_FIT_WHY_GRID_EDGE);
+        out->edge = edge;
+        return 0U;
     }
     if (out->rmsRad > cfg->maxRmsRad) {
         return l3_ball_fit_fail(core, out, L3_BALL_FIT_WHY_SCATTER);

@@ -1519,3 +1519,32 @@ def test_the_replay_notes_the_clubs_claim_right_after_the_club_follow(lib, whole
     marked = [c for c in calls if c[0] == "l3_ball_track_note_club" and c[2] != fw.TRACK_NO_TARGET]
     assert marked, "the synthetic club is never claimed after impact"
     assert any(c[3] & (1 << c[2]) for c in marked if c[2] < 8), "no claim reached the history"
+
+
+def test_the_launch_summary_carries_the_search_limit():
+    launch = fw.Launch()
+    launch.speedValid = 1
+    launch.angleWhy = fw.BALL_FIT_WHY_NAMES.index("grid_edge")
+    launch.angleEdge = fw.BALL_FIT_EDGE_BITS["vla_min"]
+    summary = fr._launch_summary(launch)  # pylint: disable=protected-access
+    assert summary.angle_why == "grid_edge" and summary.angle_edge == "vla_min"
+
+
+def test_the_launch_line_names_the_search_limit():
+    from types import SimpleNamespace
+
+    launch = fr.LaunchSummary(
+        points=6,
+        speed_mps=60.0,
+        radial_speed_mps=59.0,
+        hla_deg=None,
+        vla_deg=None,
+        residual_m=0.001,
+        confidence=0.9,
+        velocity=(0.0, 0.0, 0.0),
+        angles_accepted=6,
+        angle_why="grid_edge",
+        angle_edge="hla_max+vla_max",
+    )
+    line = fr._launch_line(SimpleNamespace(launch=launch))  # pylint: disable=protected-access
+    assert "why=grid_edge edge=hla_max+vla_max angles=6" in line

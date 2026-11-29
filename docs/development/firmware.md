@@ -141,6 +141,7 @@ trackCfg detectCore [dss|verify]
 trackCfg cal <pitchDeg> <yawDeg> <rollDeg> <azOffsetRad> <elOffsetDeg> <rangeBiasM>
 trackCfg elem <index> <phaseRad> <gain>
 trackCfg impact <horizonS> [endM [endMinMps [endOnRelease]]]
+trackCfg fitGeom <radarHeightM> <teeBallHeightM>
 captureCfg adaptive <enabled> <approachBins> <marginBins>
 ```
 
@@ -154,6 +155,9 @@ still carrying the gate's `minCoh minStep minSpeed minApproach`, is refused
 rather than half applied. `trackCfg impact <horizonS>` sets how close to the
 frame's time the club's predicted crossing must be (default 4 ms); the old
 five-value line of the removed geometric detector is refused.
+`trackCfg fitGeom <radarHeightM> <teeBallHeightM>` (1.0.5) gives the ball
+direction fit the measured antenna and ball heights above the floor; `0` keeps
+a value's default (0.152 m, 0.04 m), and the next `triggerCfg` applies them.
 
 The crossing alone often never comes. On the 34 labelled swings the club's
 radar range when the ball leaves is 3-12 bins (median 7.4) short of the

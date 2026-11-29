@@ -354,3 +354,52 @@ def test_too_few_minaccepted_is_clamped(lib):
         shot.measure(index, shot.truth[index], flags=0, confidence=0.0)
     accepted, fit = shot.run()
     assert accepted == 0 and why(fit) == "few_angles"
+
+
+# Which search limit a "grid_edge" fit hit (firmware 1.0.5): a bit per limit,
+# so a corner names both. The why stays grid_edge; the edge says which way.
+@pytest.mark.parametrize(
+    "hla_deg,vla_deg,edge",
+    [(60.0, 12.0, "hla_max"), (-60.0, 12.0, "hla_min"), (0.0, 75.0, "vla_max")],
+)
+def test_a_grid_edge_names_the_search_limit_it_hit(lib, hla_deg, vla_deg, edge):
+    shot = Shot(lib, hla_deg=hla_deg, vla_deg=vla_deg)
+    _, fit = shot.run()
+    assert fit.valid == 0 and why(fit) == "grid_edge"
+    assert fit.edge == fw.BALL_FIT_EDGE_BITS[edge]
+    assert lib.l3_ball_fit_edge_name(fit.edge).decode() == edge
+
+
+def test_a_corner_names_both_limits(lib):
+    shot = Shot(lib, hla_deg=60.0, vla_deg=75.0)
+    _, fit = shot.run()
+    assert why(fit) == "grid_edge"
+    assert fit.edge == fw.BALL_FIT_EDGE_BITS["hla_max"] | fw.BALL_FIT_EDGE_BITS["vla_max"]
+    assert lib.l3_ball_fit_edge_name(fit.edge).decode() == "hla_max+vla_max"
+
+
+@pytest.mark.parametrize("hla_deg,vla_deg", [(0.0, 12.0), (8.0, 35.0)])
+def test_a_fit_inside_the_limits_has_no_edge(lib, hla_deg, vla_deg):
+    shot = Shot(lib, hla_deg=hla_deg, vla_deg=vla_deg)
+    _, fit = shot.run()
+    assert why(fit) == "ok" and fit.edge == 0
+    assert lib.l3_ball_fit_edge_name(0).decode() == "none"
+
+
+def test_edge_names_match_the_firmware_for_every_bit_combination(lib):
+    for edge in range(16):
+        assert lib.l3_ball_fit_edge_name(edge).decode() == fw.ball_fit_edge_name(edge)
+    assert fw.ball_fit_edge_name(0) == "none"
+    assert fw.ball_fit_edge_name(fw.BALL_FIT_EDGE_BITS["vla_min"]) == "vla_min"
+    assert (
+        fw.ball_fit_edge_name(fw.BALL_FIT_EDGE_BITS["hla_min"] | fw.BALL_FIT_EDGE_BITS["vla_min"])
+        == "hla_min+vla_min"
+    )
+
+
+def test_a_failure_other_than_the_edge_leaves_the_edge_clear(lib):
+    shot = Shot(lib, hla_deg=0.0, vla_deg=12.0)
+    for index in range(2, 8):
+        shot.measure(index, shot.truth[index], confidence=0.0)
+    _, fit = shot.run()
+    assert why(fit) == "few_angles" and fit.edge == 0

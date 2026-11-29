@@ -1400,6 +1400,7 @@ class Launch(ctypes.Structure):
         ("vlaValid", ctypes.c_uint8),
         ("anglesAccepted", ctypes.c_uint8),
         ("angleWhy", ctypes.c_uint8),
+        ("angleEdge", ctypes.c_uint8),
     ]
 
 
@@ -1616,6 +1617,15 @@ class AdaptiveWindows(ctypes.Structure):
 
 # l3_ball_fit.h
 BALL_FIT_WHY_NAMES = ("none", "ok", "few_angles", "scatter", "grid_edge", "no_tee", "uncertain")
+# l3_ball_fit.h L3_BALL_FIT_EDGE_*: which search limit a grid-edge fit sat on.
+BALL_FIT_EDGE_BITS = {"hla_min": 0x01, "hla_max": 0x02, "vla_min": 0x04, "vla_max": 0x08}
+
+
+def ball_fit_edge_name(edge: int) -> str:
+    """``l3_ball_fit_edge_name``: the set limits joined by "+", HLA first; "none" for 0."""
+    if not 0 <= edge < 16:
+        return "?"
+    return "+".join(name for name, bit in BALL_FIT_EDGE_BITS.items() if edge & bit) or "none"
 
 
 class BallFit(ctypes.Structure):
@@ -1633,6 +1643,7 @@ class BallFit(ctypes.Structure):
         ("evaluations", ctypes.c_uint32),
         ("valid", ctypes.c_uint8),
         ("why", ctypes.c_uint8),
+        ("edge", ctypes.c_uint8),
     ]
 
 
@@ -1987,6 +1998,7 @@ _SIGNATURES: dict[str, tuple[list, object]] = {
     "l3_ball_fit_direction": ([_F32, _F32, _P(Vec3)], None),
     "l3_ball_fit_run": ([_P(BallFitCfg), _P(Vec3), _P(ClubTrack), _P(BallFit)], _U32),
     "l3_ball_fit_why_name": ([ctypes.c_uint8], ctypes.c_char_p),
+    "l3_ball_fit_edge_name": ([ctypes.c_uint8], ctypes.c_char_p),
     "l3_ball_track_cfg_defaults": ([_P(BallTrackCfg)], None),
     "l3_ball_track_init": ([_P(BallTrack), _P(BallTrackCfg)], None),
     "l3_ball_track_reset": ([_P(BallTrack)], None),
