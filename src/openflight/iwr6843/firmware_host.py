@@ -48,6 +48,7 @@ HOST_SOURCES = (
     "l3_shot.c",
     "l3_ball_track.c",
     "l3_ball_fit.c",
+    "l3_ball_line.c",
     "l3_result.c",
     "l3_profile.c",
     "l3_adaptive.c",
@@ -1647,6 +1648,58 @@ class BallFit(ctypes.Structure):
     ]
 
 
+# l3_ball_line.h
+BALL_LINE_MAX_OBS = 256
+BALL_LINE_MAX_POINTS = 48
+BALL_LINE_WHY_NAMES = ("none", "ok", "few_obs", "no_line", "bad_cfg")
+
+
+class BallLineCfg(ctypes.Structure):
+    """``l3_ball_line_cfg_t``."""
+
+    _fields_ = [
+        ("binWidthM", ctypes.c_float),
+        ("velocitySpanMps", ctypes.c_float),
+        ("minSpeedMps", ctypes.c_float),
+        ("maxSpeedMps", ctypes.c_float),
+        ("gateBins", ctypes.c_float),
+        ("dopplerTolMps", ctypes.c_float),
+        ("reachBins", ctypes.c_float),
+        ("minConfidence", ctypes.c_float),
+        ("minPoints", ctypes.c_uint32),
+        ("maxPairFrames", ctypes.c_uint32),
+        ("beforeUs", ctypes.c_uint32),
+    ]
+
+
+class BallLineObs(ctypes.Structure):
+    """``l3_ball_line_obs_t``."""
+
+    _fields_ = [
+        ("frame", ctypes.c_uint32),
+        ("timestampUs", ctypes.c_uint32),
+        ("rangeBin", ctypes.c_float),
+        ("dopplerAliasMps", ctypes.c_float),
+        ("confidence", ctypes.c_float),
+    ]
+
+
+class BallLine(ctypes.Structure):
+    """``l3_ball_line_t``."""
+
+    _fields_ = [
+        ("valid", ctypes.c_uint8),
+        ("why", ctypes.c_uint8),
+        ("count", ctypes.c_uint32),
+        ("index", ctypes.c_uint16 * BALL_LINE_MAX_POINTS),
+        ("rateMps", ctypes.c_float),
+        ("residualBins", ctypes.c_float),
+        ("teeCrossUs", ctypes.c_float),
+        ("reachBins", ctypes.c_float),
+        ("pairs", ctypes.c_uint32),
+    ]
+
+
 _U32 = ctypes.c_uint32
 _F32 = ctypes.c_float
 _P = ctypes.POINTER
@@ -1998,6 +2051,12 @@ _SIGNATURES: dict[str, tuple[list, object]] = {
     "l3_ball_fit_direction": ([_F32, _F32, _P(Vec3)], None),
     "l3_ball_fit_run": ([_P(BallFitCfg), _P(Vec3), _P(ClubTrack), _P(BallFit)], _U32),
     "l3_ball_fit_why_name": ([ctypes.c_uint8], ctypes.c_char_p),
+    "l3_ball_line_cfg_defaults": ([_P(BallLineCfg)], None),
+    "l3_ball_line_find": (
+        [_P(BallLineCfg), _P(BallLineObs), _U32, _F32, _P(BallLine)],
+        _U32,
+    ),
+    "l3_ball_line_why_name": ([ctypes.c_uint8], ctypes.c_char_p),
     "l3_ball_fit_edge_name": ([ctypes.c_uint8], ctypes.c_char_p),
     "l3_ball_track_cfg_defaults": ([_P(BallTrackCfg)], None),
     "l3_ball_track_init": ([_P(BallTrack), _P(BallTrackCfg)], None),

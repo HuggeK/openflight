@@ -306,6 +306,71 @@ class BallTuning:
 
 
 @dataclass(frozen=True)
+class BallLineTuning:
+    """``l3_ball_line_cfg_t`` overrides; None keeps the firmware default.
+
+    Passing one (even empty) to ``ReplayConfig.ball_line`` runs the line search
+    over every post-impact target at the end of the replay (``l3_ball_line``),
+    with angles for its points and the direction fit, beside the ball tracker.
+    """
+
+    min_speed_mps: float | None = None
+    max_speed_mps: float | None = None
+    gate_bins: float | None = None
+    doppler_tol_mps: float | None = None
+    reach_bins: float | None = None
+    min_confidence: float | None = None
+    min_points: int | None = None
+    max_pair_frames: int | None = None
+    before_ms: float | None = None
+
+    def apply(self, cfg: fw.BallLineCfg) -> None:
+        """Write the set overrides into a line-search configuration."""
+        for name, field_name in (
+            ("min_speed_mps", "minSpeedMps"),
+            ("max_speed_mps", "maxSpeedMps"),
+            ("gate_bins", "gateBins"),
+            ("doppler_tol_mps", "dopplerTolMps"),
+            ("reach_bins", "reachBins"),
+            ("min_confidence", "minConfidence"),
+            ("min_points", "minPoints"),
+            ("max_pair_frames", "maxPairFrames"),
+        ):
+            value = getattr(self, name)
+            if value is not None:
+                setattr(cfg, field_name, value)
+        if self.before_ms is not None:
+            cfg.beforeUs = round(self.before_ms * 1000)
+
+
+@dataclass(frozen=True)
+class BallLineSummary:
+    """``l3_ball_line`` over the post-impact targets, its points' angles and
+    the direction fit on them (``l3_ball_fit_run``)."""
+
+    why: str  # l3_ball_line_why_name
+    rate_mps: float
+    points: tuple[PointSummary, ...]
+    residual_bins: float
+    tee_cross_ms: float  # the line's tee crossing, relative to the first post-impact frame
+    reach_m: float  # farthest point past the tee
+    pairs: int
+    hla_deg: float | None
+    vla_deg: float | None
+    angles: int  # points with valid angles
+    fit_why: str  # l3_ball_fit_why_name
+    fit_edge: str  # l3_ball_fit_edge_name
+    fit_accepted: int
+    fit_rms_deg: float | None
+    # The fit's best direction and its 1-sigma whether or not it was trusted
+    # (None without a line): what an uncertain or grid-edge fit settled on.
+    fit_hla_deg: float | None = None
+    fit_vla_deg: float | None = None
+    hla_sigma_deg: float | None = None
+    vla_sigma_deg: float | None = None
+
+
+@dataclass(frozen=True)
 class ReplayConfig:
     """What ``triggerCfg`` and the capture profile would have told the board."""
 
@@ -344,6 +409,9 @@ class ReplayConfig:
     ball_hypotheses: bool | None = None
     # The Pi detector's rules as ball-track overrides; None keeps the defaults.
     ball_tuning: BallTuning | None = None
+    # The line search over every post-impact target (l3_ball_line), run at the
+    # end beside the ball tracker; None does not run it.
+    ball_line: BallLineTuning | None = None
     # The tee band's total width in bins (l3_band.h): placed on the noisiest
     # idle bins near the destination (l3_band_place) and frozen while a club
     # track is active; targets inside it are dropped before any tracker sees
@@ -624,6 +692,7 @@ class ReplayResult:
     ball_track_frames: int = 0
     ball_track_frames_known: bool = False
     recovered_frames: tuple[int, ...] = ()  # frames the backward pass added at adoption
+    ball_line: BallLineSummary | None = None  # ReplayConfig.ball_line's result
 
     @property
     def retain_windows(self) -> list[RetainSummary]:
@@ -1053,6 +1122,7 @@ def replay_dump(
     lib.l3_ball_track_init(ctypes.byref(ball_track), ctypes.byref(ball_cfg))
     launch = fw.Launch()
     ball_points: list[PointSummary] = []
+    line_obs: list | None = [] if config.ball_line is not None else None
     ball_floor = ctypes.c_float(0.0)  # the post window's own floor, as gBallFloor
     # The scan plan (l3_scan.h): which bins a frame scores with the band on.
     scan_cfg = fw.ScanCfg()
@@ -1195,6 +1265,7 @@ def replay_dump(
                     frame_us,
                     scan_cfg=scan_cfg if band_enabled else None,
                     frozen_floor=_post_floor(leave_floor, trig) if band_enabled else None,
+                    line_obs=line_obs,
                 )
             )
             if fitted_frozen_us is None and shot.state == _SHOT_RESULT:
@@ -1468,6 +1539,20 @@ def replay_dump(
         ctypes.byref(track.cfg.kf), ctypes.byref(track), kf_work, ctypes.byref(kf_result)
     )
     lib.l3_ball_track_reconstruct(ctypes.byref(ball_track), ctypes.byref(launch))
+    ball_line = None
+    if config.ball_line is not None and ball_track.armed:
+        ball_line = _ball_line(
+            lib,
+            config.ball_line,
+            line_obs,
+            cube,
+            n_tx,
+            cal,
+            chirp_period_s,
+            ball_track,
+            bin_width_m,
+            track_cfg.velocitySpanMps,
+        )
     points = _reconstructed(lib, track, points)
     ball_points = _reconstructed(lib, ball_track.core, ball_points)
     points = _confirmed_points(points, track)
@@ -1497,6 +1582,7 @@ def replay_dump(
         ball_track_frames=int(shot_cfg.ballTrackFrames),
         ball_track_frames_known=known_post is not None,
         recovered_frames=recovered_frames(ball_track.verdict),
+        ball_line=ball_line,
         speed_mps=club_speed,
         fit_slope_bins_per_s=club_slope,
         fit_residual_bins=club_residual,
@@ -1885,6 +1971,111 @@ def _reconstructed(lib, core, summaries: list[PointSummary]) -> list[PointSummar
     return out
 
 
+def _ball_line(  # pylint: disable=too-many-arguments,too-many-locals
+    lib,
+    tuning: BallLineTuning,
+    line_obs: list,
+    cube,
+    n_tx: int,
+    cal: fw.RadarCal,
+    chirp_period_s: float,
+    ball_track: fw.BallTrack,
+    bin_width_m: float,
+    velocity_span_mps: float,
+) -> BallLineSummary:
+    """``l3_ball_line_find`` over every post-impact target; the chosen points'
+    angles at the line's rate (it resolves the TDM alias, as the track's rate
+    does on the board) and the ball direction fit over them."""
+    cfg = fw.BallLineCfg()
+    lib.l3_ball_line_cfg_defaults(ctypes.byref(cfg))
+    cfg.binWidthM = bin_width_m
+    cfg.velocitySpanMps = velocity_span_mps
+    tuning.apply(cfg)
+    held = line_obs[: fw.BALL_LINE_MAX_OBS]
+    obs = (fw.BallLineObs * max(1, len(held)))()
+    for i, (frame, timestamp_us, _, target) in enumerate(held):
+        obs[i] = fw.BallLineObs(
+            frame, timestamp_us, target.rangeBin, target.dopplerAliasMps, target.confidence
+        )
+    line = fw.BallLine()
+    lib.l3_ball_line_find(
+        ctypes.byref(cfg), obs, len(held), ctypes.c_float(ball_track.originBin), ctypes.byref(line)
+    )
+    why = fw.BALL_LINE_WHY_NAMES[line.why]
+    fit = fw.BallFit()
+    points: tuple[PointSummary, ...] = ()
+    angles = 0
+    if line.valid:
+        # A track of exactly the chosen points: one candidate a frame, every
+        # gate open, so the core appends each one.
+        core_cfg = fw.TrackCfg.from_buffer_copy(ball_track.cfg.core)
+        core_cfg.gateBins = 1.0e6
+        core_cfg.maxMisses = 1000
+        core_cfg.minConfidence = 0.0
+        core = fw.ClubTrack()
+        lib.l3_track_init(ctypes.byref(core), ctypes.byref(core_cfg))
+        rate_mps = float(line.rateMps)
+        for k in range(line.count):
+            frame, timestamp_us, window_start, target = held[line.index[k]]
+            one = (fw.TargetObs * 1)(target)
+            if not lib.l3_track_update(ctypes.byref(core), one, 1, frame, timestamp_us):
+                continue
+            angle, flags = _estimate_angles(
+                lib,
+                cal,
+                cube,
+                frame,
+                window_start,
+                n_tx,
+                target,
+                rate_mps,
+                chirp_period_s,
+                track_rate_mps=rate_mps,
+            )
+            if angle is not None and flags:
+                lib.l3_track_set_point_angles(
+                    ctypes.byref(core),
+                    core.count - 1,
+                    angle.azimuthRad,
+                    angle.elevationRad,
+                    flags,
+                    float(angle.confidence),
+                )
+                angles += 1
+        lib.l3_ball_fit_run(
+            ctypes.byref(ball_track.cfg.fit),
+            ctypes.byref(ball_track.origin),
+            ctypes.byref(core),
+            ctypes.byref(fit),
+        )
+        point = fw.TrackPoint()
+        summaries = []
+        for k in range(core.count):
+            lib.l3_track_point(ctypes.byref(core), k, ctypes.byref(point))
+            summaries.append(_point_summary(point))
+        points = tuple(summaries)
+    return BallLineSummary(
+        why=why,
+        rate_mps=float(line.rateMps),
+        points=points,
+        residual_bins=float(line.residualBins),
+        tee_cross_ms=float(line.teeCrossUs) / 1000.0,
+        reach_m=float(line.reachBins) * bin_width_m,
+        pairs=int(line.pairs),
+        hla_deg=math.degrees(fit.hlaRad) if fit.valid else None,
+        vla_deg=math.degrees(fit.vlaRad) if fit.valid else None,
+        angles=angles,
+        fit_why=fw.BALL_FIT_WHY_NAMES[fit.why] if line.valid else "none",
+        fit_edge=fw.ball_fit_edge_name(fit.edge) if line.valid else "none",
+        fit_accepted=int(fit.accepted),
+        fit_rms_deg=math.degrees(fit.rmsRad) if fit.accepted else None,
+        fit_hla_deg=math.degrees(fit.hlaRad) if fit.accepted else None,
+        fit_vla_deg=math.degrees(fit.vlaRad) if fit.accepted else None,
+        hla_sigma_deg=math.degrees(fit.hlaSigmaRad) if fit.accepted else None,
+        vla_sigma_deg=math.degrees(fit.vlaSigmaRad) if fit.accepted else None,
+    )
+
+
 def _confirmed_points(points: list[PointSummary], track) -> list[PointSummary]:
     """The logged points less a newest point still tentative when the capture
     ends: nothing confirmed it, so it is not a club point
@@ -1919,6 +2110,7 @@ def _replay_post_frame(  # pylint: disable=too-many-arguments,too-many-locals
     *,
     scan_cfg: fw.ScanCfg | None = None,
     frozen_floor: float | None = None,
+    line_obs: list | None = None,
 ) -> ReplayFrame:
     """``l3_considerBallTrack``: the whole window as targets against the post
     window's own floor -- with the band on, the scan plan's 16 bins following
@@ -1964,6 +2156,12 @@ def _replay_post_frame(  # pylint: disable=too-many-arguments,too-many-locals
             targets,
             running_floor=ball_floor,
         )
+    if line_obs is not None:
+        # Every target this frame, for the line search at the end.
+        for i in range(found):
+            line_obs.append(
+                (frame, timestamp_us, window_start, fw.TargetObs.from_buffer_copy(targets[i]))
+            )
     # The ball first: its claim and rate tell the club what it is not.
     appended = lib.l3_ball_track_update_joint(
         ctypes.byref(ball_track), targets, found, frame, timestamp_us, fw.TRACK_NO_TARGET

@@ -8,6 +8,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **IWR6843 ball line search (`l3_ball_line`, host build and replay only).**
+  The ball found as a straight line in (time, range) over every post-impact
+  target: each pair a few frames apart proposes a line, kept when it is a
+  ball's speed (15-90 m/s), comes from the tee (up to 40 ms before the first
+  target, for late fires), agrees in aliased Doppler and reaches 12 bins
+  (0.56 m) past the tee, where the club's follow-through never gets; most
+  points wins. `ReplayConfig(ball_line=BallLineTuning())` runs it beside the
+  ball tracker, takes each point's angles at the line's rate and runs the
+  direction fit, in `ReplayResult.ball_line`. On the 86 labelled real shots
+  of 2026-11 it finds the ball at its true speed (within 20%) on 50, against
+  9 for the board's ball tracker, with 2 wrong picks. Not on the board yet:
+  the direction fit on its points still reads `uncertain` (HLA sd 6.5° vs
+  TrackMan on 2026-11-01).
 - **IWR6843 ball fit mount heights (`trackCfg fitGeom`, firmware 1.0.5).** The
   board's ball direction fit measured the tee and the floor reflection from a
   built-in 0.152 m antenna and 0.04 m ball, whatever the mount. The Pi now
