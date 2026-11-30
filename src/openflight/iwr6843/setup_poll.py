@@ -70,6 +70,33 @@ def setup_payload(
     return payload
 
 
+def _describe(payload: dict[str, Any]) -> str:
+    """One log line's worth of a payload: state, bin, range and advice."""
+    parts = [f"state={payload['state']}", f"bin={payload['bin']}"]
+    if payload.get("range_m") is not None:
+        parts.append(f"range={payload['range_m']:.3f} m")
+        parts.append(f"label={payload['label']}")
+        parts.append(f"move={payload['move_cm']:+d} cm")
+    parts.append(f"confidence={payload['confidence']:.2f}")
+    return " ".join(parts)
+
+
+def _log_payload(previous: dict[str, Any] | None, payload: dict[str, Any]) -> None:
+    """Every poll at debug; at info when the state, the bin or the advice changes.
+
+    So a session log (and ``--debug``) carries the ball detector's range from
+    the antenna, to check the unit's distance against the tape.
+    """
+    if payload.get("error"):
+        return
+    line = "[IWR6843] Ball detector: " + _describe(payload)
+    key = ("state", "bin", "label")
+    if previous is None or any(previous.get(k) != payload.get(k) for k in key):
+        logger.info(line)
+    else:
+        logger.debug(line)
+
+
 class SetupPoller:
     """Periodically read ``ball status`` through the monitor's job queue.
 
@@ -157,6 +184,7 @@ class SetupPoller:
             self.failures += 1
             logger.warning("[IWR6843] Setup poll failed: %s", exc)
             payload = setup_payload(None, error=str(exc), timestamp=self._clock())
+        _log_payload(self.latest, payload)
         self.latest = payload
         try:
             self._publish(payload)

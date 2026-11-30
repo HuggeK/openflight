@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 
 import pytest
@@ -143,3 +144,38 @@ def test_thread_ticks_at_the_interval_and_stops():
 def test_interval_must_be_positive():
     with pytest.raises(ValueError):
         SetupPoller(lambda name, job: True, lambda payload: None, interval_s=0)
+
+
+def _poll_logs(caplog, replies):
+    poller = SetupPoller(lambda name, job: True, lambda payload: None)
+    radar = _Radar(replies)
+    with caplog.at_level(logging.DEBUG, logger="openflight.iwr6843.setup_poll"):
+        for _ in replies:
+            poller.poll(radar)
+    return [
+        (r.levelno, r.getMessage()) for r in caplog.records if "Ball detector:" in r.getMessage()
+    ]
+
+
+def test_the_log_carries_the_locked_range_and_advice(caplog):
+    logs = _poll_logs(caplog, [LOCKED])
+    assert logs == [
+        (
+            logging.INFO,
+            "[IWR6843] Ball detector: state=locked bin=34 range=1.608 m label=ideal "
+            "move=+0 cm confidence=0.93",
+        )
+    ]
+
+
+def test_an_unchanged_reading_logs_at_debug_and_a_change_at_info(caplog):
+    logs = _poll_logs(caplog, [LOCKED, LOCKED, FAR, WAITING])
+    assert [level for level, _ in logs] == [logging.INFO, logging.DEBUG, logging.INFO, logging.INFO]
+    assert "range=2.297 m label=too-far move=+70 cm" in logs[2][1]
+    assert logs[3][1] == "[IWR6843] Ball detector: state=waiting bin=None confidence=0.00"
+
+
+def test_a_failed_poll_logs_only_its_warning(caplog):
+    logs = _poll_logs(caplog, [RuntimeError("port closed")])
+    assert logs == []
+    assert any("Setup poll failed" in r.getMessage() for r in caplog.records)

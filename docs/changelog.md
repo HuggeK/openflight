@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **The ball detector's range in the log.** With `--iwr6843-ball-detector`
+  on, every setup poll logs `[IWR6843] Ball detector: state=locked bin=43
+  range=2.012 m label=too-far move=+41 cm confidence=0.93`: at info when the
+  state, bin or advice changes, at debug otherwise. The range is from the
+  antenna to the ball's centre, so the unit's distance can be checked against
+  the tape from the session log.
 - **IWR6843 ball line search (`l3_ball_line`, host build and replay only).**
   The ball found as a straight line in (time, range) over every post-impact
   target: each pair a few frames apart proposes a line, kept when it is a
