@@ -42,6 +42,16 @@ static float l3_ball_fit_dot(const l3_vec3_t *a, const l3_vec3_t *b)
     return a->x * b->x + a->y * b->y + a->z * b->z;
 }
 
+/* The squared angle between two unit directions from their cosine, 2 (1 - cos).
+ * Rounding takes the cosine of an exact hit a hair over 1; never negative, so
+ * the residual and the sigmas, square roots of sums of these, are never NaN. */
+static float l3_ball_fit_chord_sq(float cosine)
+{
+    float chordSq = 2.0F * (1.0F - cosine);
+
+    return (chordSq > 0.0F) ? chordSq : 0.0F;
+}
+
 static uint32_t l3_ball_fit_steps(const l3_ball_fit_cfg_t *cfg)
 {
     if (cfg->gridSteps < 1U) {
@@ -71,11 +81,16 @@ void l3_ball_fit_cfg_defaults(l3_ball_fit_cfg_t *cfg)
     cfg->teeBallHeightM = 0.04F;                   /* a ball on a mat */
     cfg->hlaMinRad = -45.0F * L3_BALL_FIT_DEG;
     cfg->hlaMaxRad = 45.0F * L3_BALL_FIT_DEG;
-    cfg->vlaMinRad = -10.0F * L3_BALL_FIT_DEG;
+    /* Just under level, for a rolled or topped ball and a radar that is not
+     * quite level. A steeper dive puts the ball under the floor, and that
+     * ball's mirror image climbs like a real one from 2 teeBallHeightM lower:
+     * at -10 degrees, low launches (7 to 10 degrees beside a monitor) fitted
+     * as that image, shown at -9 degrees or stopped on the limit. */
+    cfg->vlaMinRad = -2.0F * L3_BALL_FIT_DEG;
     cfg->vlaMaxRad = 60.0F * L3_BALL_FIT_DEG;
     cfg->gridSteps = 10U;
     cfg->gridLevels = 3U;
-    cfg->maxAngleSigmaRad = 4.0F * L3_BALL_FIT_DEG; /* with the 2a - 2 variance */
+    cfg->maxAngleSigmaRad = 4.0F * L3_BALL_FIT_DEG; /* each angle's own sigma */
 }
 
 uint8_t l3_ball_fit_edges(const l3_ball_fit_cfg_t *cfg, float hlaRad, float vlaRad)
@@ -179,14 +194,14 @@ static void l3_ball_fit_predict(float mirrorZ, const l3_vec3_t *tee, const l3_ve
     out->p.x = tee->x + s * u->x;
     out->p.y = tee->y + s * u->y;
     out->p.z = tee->z + s * u->z;
-    out->directSq = 2.0F * (1.0F - l3_ball_fit_dot(&out->p, &o->m) / o->r);
+    out->directSq = l3_ball_fit_chord_sq(l3_ball_fit_dot(&out->p, &o->m) / o->r);
     out->q.x = out->p.x;
     out->q.y = out->p.y;
     out->q.z = mirrorZ - out->p.z;
     qSq = l3_ball_fit_dot(&out->q, &out->q);
     out->qNorm = (qSq > 0.0F) ? sqrtf(qSq) : 0.0F;
     out->imageSq = (out->qNorm > 0.0F)
-                       ? 2.0F * (1.0F - l3_ball_fit_dot(&out->q, &o->m) / out->qNorm)
+                       ? l3_ball_fit_chord_sq(l3_ball_fit_dot(&out->q, &o->m) / out->qNorm)
                        : 4.0F;
 }
 
@@ -451,8 +466,8 @@ uint32_t l3_ball_fit_run(const l3_ball_fit_cfg_t *cfg, const l3_vec3_t *origin,
         sumWEl += obs[i].w * l3_ball_fit_elevation_sq(&obs[i], &pred);
         {
             float sepSq = (pred.qNorm > 0.0F)
-                              ? 2.0F * (1.0F - l3_ball_fit_dot(&pred.p, &pred.q) /
-                                                   (obs[i].r * pred.qNorm))
+                              ? l3_ball_fit_chord_sq(l3_ball_fit_dot(&pred.p, &pred.q) /
+                                                     (obs[i].r * pred.qNorm))
                               : 4.0F;
 
             if (sepSq < sepMinSq) {

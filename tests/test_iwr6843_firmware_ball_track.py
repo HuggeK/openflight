@@ -354,7 +354,10 @@ def test_why_names_and_formats(lib):
     assert text.startswith("launch points=6 speed=60.") or text.startswith(
         "launch points=6 speed=59."
     )
-    assert " hla=2." in text and " vla=12." in text and text.endswith(" why=ok valid=shv")
+    # The grid's last step is a quarter of a degree: 11.9 is as good as 12.0.
+    vla_deg = float(text.split(" vla=")[1].split()[0])
+    assert " hla=2." in text and vla_deg == pytest.approx(12.0, abs=0.3)
+    assert text.endswith(" why=ok valid=shv")
     empty = fw.Launch()
     assert fw.c_text(lib.l3_launch_format, ctypes.byref(empty)).endswith(" valid=none")
 

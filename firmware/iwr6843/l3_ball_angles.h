@@ -22,8 +22,10 @@
  * none improved, so nothing is dropped.)
  *
  * The store is a ring as deep as the track's (L3_TRACK_POINTS): the points a
- * track holds are its newest, so their channels are still in it. Pure C, no
- * hardware; 3.7 KB, which the board keeps in HS-RAM.
+ * track holds are its newest, so their channels are still in it. The two
+ * points the ball-leave fallback seeds a track with were seen before impact,
+ * when no channels are kept, so they stay as they were and count as missing.
+ * Pure C, no hardware; 4.0 KB, which the board keeps in HS-RAM.
  */
 #ifndef L3_BALL_ANGLES_H
 #define L3_BALL_ANGLES_H

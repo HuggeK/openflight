@@ -9,7 +9,10 @@
  * scores each point's measured direction against the direct return at p and
  * against its floor reflection (mirrored about the floor at radarHeightM),
  * the nearer counting, weighted by the point's angle confidence under a Huber
- * cap. A point further than gateK sigma from that fit is rejected and the
+ * cap. The search stops just under level (vlaMinRad): a steeper dive puts the
+ * ball under the floor, and that ball's reflection climbs like a real one from
+ * 2 teeBallHeightM lower, which low launches fitted better than their own
+ * line. A point further than gateK sigma from that fit is rejected and the
  * fit is redone without it. Too few kept points, too large a residual or a
  * best direction on the search limit gives no angles rather than a confident
  * wrong one. So does a direction the geometry cannot pin: the radar looks
@@ -48,7 +51,7 @@ typedef struct {
     float    teeBallHeightM;  /* ball centre above the floor at rest */
     float    hlaMinRad;       /* search limits */
     float    hlaMaxRad;
-    float    vlaMinRad;
+    float    vlaMinRad;       /* just under level: see the mirror image above */
     float    vlaMaxRad;
     uint32_t gridSteps;       /* intervals per axis per level (at most 16) */
     uint32_t gridLevels;      /* each level spans one step either side of the last best (1 to 4) */
@@ -68,8 +71,9 @@ enum {
 
 /* Which search limits a grid-edge fit's best direction sat on, a bit each
  * (two at a corner). The limit names what to suspect: vla_max floor or net
- * reflections or a wrong motion-correction speed; vla_min the tilt or the
- * mount heights; hla_* walls, the azimuth calibration or the aim. */
+ * reflections or a wrong motion-correction speed; vla_min elevations under a
+ * level launch's (the tilt, the mount heights, returns off the floor); hla_*
+ * walls, the azimuth calibration or the aim. */
 #define L3_BALL_FIT_EDGE_HLA_MIN 0x01U
 #define L3_BALL_FIT_EDGE_HLA_MAX 0x02U
 #define L3_BALL_FIT_EDGE_VLA_MIN 0x04U

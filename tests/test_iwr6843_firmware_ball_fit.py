@@ -136,7 +136,7 @@ def test_defaults_are_the_measured_scatter_and_a_three_level_grid(lib):
     assert cfg.imageSepMinRad == pytest.approx(2.0 * DEG)
     assert cfg.radarHeightM == pytest.approx(0.152) and cfg.teeBallHeightM == pytest.approx(0.04)
     assert (cfg.hlaMinRad, cfg.hlaMaxRad) == pytest.approx((-45.0 * DEG, 45.0 * DEG))
-    assert (cfg.vlaMinRad, cfg.vlaMaxRad) == pytest.approx((-10.0 * DEG, 60.0 * DEG))
+    assert (cfg.vlaMinRad, cfg.vlaMaxRad) == pytest.approx((-2.0 * DEG, 60.0 * DEG))
     assert cfg.gridSteps == 10 and cfg.gridLevels == 3
     assert cfg.maxAngleSigmaRad == pytest.approx(4.0 * DEG)
 
@@ -218,6 +218,54 @@ def test_floor_reflections_count_for_the_same_direction(lib):
     assert all(labels[i] in (HYP["image"], HYP["ambiguous"]) for i in (0, 2, 4, 6))
     assert sum(labels[i] == HYP["image"] for i in (0, 2, 4, 6)) >= 2
     assert all(labels[i] == HYP["direct"] for i in (1, 3, 5, 7))
+
+
+def mirrored_dive(lib, dive_deg):
+    """A rising ball whose elevations read low near the tee: every point is
+    measured at the floor reflection of a dive, which climbs from
+    teeBallHeightM under the floor instead of above it. A low launch's blended
+    direct and floor returns read like that."""
+    shot = Shot(lib, hla_deg=0.0, vla_deg=-dive_deg)
+    for index in range(len(shot.truth)):
+        shot.reflect(index)
+    return shot
+
+
+@pytest.mark.parametrize("dive_deg", [9.0, 12.0, 14.0])
+def test_a_rising_ball_is_never_fitted_as_the_mirror_image_of_a_dive(lib, dive_deg):
+    """Recorded low launches (7 to 10 degrees beside a monitor) came out at -9
+    degrees or stopped on the old -10 degree limit: a direction into the floor
+    puts the ball under it, and that ball's mirror image climbs like the real
+    one from 8 cm lower. The search no longer reaches such directions."""
+    accepted, fit = mirrored_dive(lib, dive_deg).run()
+    assert fit.valid and why(fit) == "ok" and accepted == 8, (why(fit), fit.vlaRad / DEG)
+    assert 0.0 < fit.vlaRad / DEG < dive_deg
+
+
+@pytest.mark.parametrize("vla_deg", [-1.0, 0.0, 1.0])
+def test_a_ball_along_the_ground_still_fits(lib, vla_deg):
+    """The lower limit keeps room under level for a rolled or topped ball and
+    for a radar that is not quite level: a limit at 0 would put both on it."""
+    _, fit = Shot(lib, hla_deg=0.0, vla_deg=vla_deg).run()
+    assert fit.valid and fit.edges == 0, (why(fit), fit.vlaRad / DEG)
+    assert fit.vlaRad / DEG == pytest.approx(vla_deg, abs=0.3)
+
+
+def test_an_exact_fit_has_a_zero_residual_not_a_nan(lib):
+    """The squared angle to a prediction is 2 (1 - cos), which rounding takes a
+    hair under zero on an exact hit: the residual and the sigmas came out NaN,
+    and a NaN passes every "greater than" check."""
+    for hla_deg in (-30.0, -10.0, 0.0, 10.0, 30.0):
+        for vla_deg in (-1.0, 0.0, 2.0, 5.0, 9.0, 12.0, 20.0, 35.0):
+            for mirrored in (False, True):
+                shot = Shot(lib, hla_deg=hla_deg, vla_deg=vla_deg)
+                if mirrored:
+                    for index in range(len(shot.truth)):
+                        shot.reflect(index)
+                _, fit = shot.run()
+                case = (hla_deg, vla_deg, mirrored, why(fit))
+                assert math.isfinite(fit.rmsRad) and fit.rmsRad >= 0.0, case
+                assert math.isfinite(fit.hlaSigmaRad) and math.isfinite(fit.vlaSigmaRad), case
 
 
 def test_too_few_angles_report_no_direction_and_leave_points_unfiltered(lib):
@@ -444,8 +492,9 @@ def test_too_few_minaccepted_is_clamped(lib):
 
 
 # Which search limit a grid-edge fit sat on (firmware 1.0.5): the limit names
-# what to suspect (vla_max: floor or net reflections; vla_min: tilt or mount
-# height; hla_*: walls, the azimuth calibration or aim).
+# what to suspect (vla_max: floor or net reflections; vla_min: elevations under
+# a level launch's, so the tilt, the mount heights or returns off the floor;
+# hla_*: walls, the azimuth calibration or aim).
 
 
 @pytest.mark.parametrize(
@@ -453,10 +502,10 @@ def test_too_few_minaccepted_is_clamped(lib):
     [
         (-45.0, 12.0, ("hla_min",)),
         (45.0, 12.0, ("hla_max",)),
-        (0.0, -10.0, ("vla_min",)),
+        (0.0, -2.0, ("vla_min",)),
         (0.0, 60.0, ("vla_max",)),
         (45.0, 60.0, ("hla_max", "vla_max")),
-        (-45.0, -10.0, ("hla_min", "vla_min")),
+        (-45.0, -2.0, ("hla_min", "vla_min")),
         (0.0, 12.0, ()),
         (44.9, 59.9, ()),
     ],
@@ -474,6 +523,19 @@ def test_a_fit_on_a_search_limit_reports_which_one(lib, hla_deg, vla_deg, edge):
     _, fit = shot.run()
     assert fit.valid == 0 and why(fit) == "grid_edge"
     assert edge in fw.ball_fit_edge_names(fit.edges)
+
+
+@pytest.mark.parametrize("vla_deg", [4.0, 8.0, 20.0])
+def test_elevations_on_the_floor_line_stop_on_the_lower_limit(lib, vla_deg):
+    """A ball and its floor image that the array does not separate read as one
+    return on the floor. No launch explains that: at the old -10 degree limit
+    it came out as a confident -3 degrees, whatever the real launch."""
+    shot = Shot(lib, hla_deg=0.0, vla_deg=vla_deg)
+    for index, (x, y, _) in enumerate(shot.truth):
+        shot.measure(index, (x, y, -shot.cfg.radarHeightM))
+    _, fit = shot.run()
+    assert fit.valid == 0 and why(fit) == "grid_edge", (why(fit), fit.vlaRad / DEG)
+    assert fw.ball_fit_edge_names(fit.edges) == ("vla_min",)
 
 
 def test_a_fit_inside_the_box_reports_no_edge(lib):
