@@ -8,6 +8,7 @@ the map with it.
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 from iwr6843_synth import synth_shot_dump
@@ -131,6 +132,9 @@ def test_the_replay_gives_the_firmwares_targets_club_and_ball(shot_dump):
     ball = [point["range_bin"] for point in replay["ball_points"]]
     assert club[0] < TEE_BIN + 1 and ball[-1] > TEE_BIN
     assert ball == sorted(ball)
+    # Every club point belongs to an acquisition of the track, in order.
+    segments = [point["segment"] for point in replay["club_points"]]
+    assert segments[0] >= 1 and segments == sorted(segments)
     assert replay["fired_frame"] is not None
     assert replay["fired_ms"] == view["timestamps_ms"][replay["fired_frame"]]
     assert replay["aim_bin"] == pytest.approx(TEE_BIN)
@@ -196,3 +200,65 @@ def test_the_replay_runs_with_the_kiosks_settings_under_the_fire_record(monkeypa
     assert board.tee_range_m == 1.9 and board.ball_snr == 2.5
 
     assert sv.viewer_options({}, None) == dv.ViewerOptions()
+
+
+def _replayed(whys: list[str], points: list[tuple[int, float]]) -> SimpleNamespace:
+    """A replay result with one frame per ``whys`` entry and club points at (frame, bin)."""
+    return SimpleNamespace(
+        frames=[SimpleNamespace(frame=index, track_why=why) for index, why in enumerate(whys)],
+        points=[
+            SimpleNamespace(frame=frame, timestamp_us=frame * 2000, range_bin=range_bin)
+            for frame, range_bin in points
+        ],
+    )
+
+
+def test_each_club_point_says_which_acquisition_of_the_track_it_belongs_to():
+    # The club comes in (frames 0-2), the track is dropped, then acquired again
+    # on something else at frame 5: two runs, not one line.
+    whys = ["acquired", "associated", "associated", "coasted", "dropped", "acquired", "associated"]
+    result = _replayed(whys, [(0, 29.3), (1, 31.1), (2, 33.4), (5, 52.9), (6, 54.4)])
+
+    points = sv._club_points(result)
+
+    assert [point["segment"] for point in points] == [1, 1, 1, 2, 2]
+    assert [point["frame"] for point in points] == [0, 1, 2, 5, 6]
+    assert points[3] == {"t_ms": 10.0, "range_bin": 52.9, "frame": 5, "segment": 2}
+
+
+def test_the_replays_club_track_is_checked_against_the_boards_own_points():
+    board = {
+        "points": [
+            {"frame": 2, "range_bin": 31.1},
+            {"frame": 3, "range_bin": 33.43},
+            {"frame": 4, "range_bin": 34.63},
+        ]
+    }
+
+    def replay(points: list[tuple[int, float]]) -> dict:
+        return {"ok": True, "club_points": [{"frame": f, "range_bin": b} for f, b in points]}
+
+    # The replay took the same bins on the same frames.
+    same = sv._club_agreement(board, replay([(1, 29.9), (2, 31.1), (3, 33.43), (4, 34.63)]))
+    assert same == {"board_points": 3, "matched": 3, "frame_shift": 0}
+
+    # The same bins one frame earlier: the board's frame stamp ran one ahead.
+    earlier = sv._club_agreement(board, replay([(1, 31.1), (2, 33.43), (3, 34.63)]))
+    assert earlier == {"board_points": 3, "matched": 3, "frame_shift": -1}
+
+    # A replay that tracked something else, and one that agrees only in part.
+    other = sv._club_agreement(board, replay([(2, 40.0), (3, 41.5)]))
+    assert other == {"board_points": 3, "matched": 0, "frame_shift": 0}
+    part = sv._club_agreement(board, replay([(2, 31.1), (3, 36.0)]))
+    assert part == {"board_points": 3, "matched": 1, "frame_shift": 0}
+
+    # Nothing to compare: no record, no points in it, no replay.
+    assert sv._club_agreement(None, replay([(2, 31.1)])) is None
+    assert sv._club_agreement({"points": []}, replay([(2, 31.1)])) is None
+    assert sv._club_agreement(board, {"ok": False, "error": "no C compiler"}) is None
+
+
+def test_without_a_fire_record_the_view_has_no_agreement(shot_dump):
+    view = sv.build_shot_view(shot_dump, options=OPTIONS, replay=False)
+
+    assert view["club_agreement"] is None

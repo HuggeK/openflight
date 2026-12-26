@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
-import type { DebugShotLog, ShotView, ShotViewPoint } from '../types/socket';
+import type { DebugShotLog, ShotView, ShotViewClubAgreement, ShotViewPoint } from '../types/socket';
 import { InfoButton } from './InfoButton';
 import { SHOT_VIEW_TOPIC } from './debugInfoTopics';
 import { IWR6843_SHORT_NAME } from './radarNames';
@@ -20,7 +20,20 @@ const COLOR = {
 
 type Marker = 'circle' | 'ring' | 'cross' | 'diamond';
 
-function MarkerShape({ marker, x, y, color }: { marker: Marker; x: number; y: number; color: string }) {
+function MarkerShape({
+  marker,
+  x,
+  y,
+  color,
+  swatch = false,
+}: {
+  marker: Marker;
+  x: number;
+  y: number;
+  color: string;
+  /** Drawn in the legend's small swatch rather than on the map. */
+  swatch?: boolean;
+}) {
   // Open marks get a dark halo under them: grey on the map's yellow end is otherwise lost.
   if (marker === 'ring') {
     return (
@@ -40,9 +53,11 @@ function MarkerShape({ marker, x, y, color }: { marker: Marker; x: number; y: nu
     );
   }
   if (marker === 'diamond') {
+    // On the map it is wider than a track point, so it still shows when the replay's point lies on it.
+    const half = swatch ? 5 : 7;
     return (
       <path
-        d={`M${x} ${y - 5}L${x + 5} ${y}L${x} ${y + 5}L${x - 5} ${y}Z`}
+        d={`M${x} ${y - half}L${x + half} ${y}L${x} ${y + half}L${x - half} ${y}Z`}
         fill="none"
         stroke={color}
         strokeWidth={2}
@@ -171,6 +186,35 @@ function rulesOf(view: ShotView): Rule[] {
   return rules;
 }
 
+/**
+ * A track as the runs it is drawn in. The club track is dropped and acquired
+ * again within one capture, often on something else, and each point says
+ * which acquisition it belongs to: a line from one to the next would draw a
+ * path nothing took.
+ */
+function runsOf(points: ShotViewPoint[]): ShotViewPoint[][] {
+  const runs: ShotViewPoint[][] = [];
+  points.forEach((point, index) => {
+    if (index === 0 || point.segment !== points[index - 1].segment) runs.push([]);
+    runs[runs.length - 1].push(point);
+  });
+  return runs;
+}
+
+/** The replay checked against the board's own club points, for this shot. */
+function agreementText({ board_points: total, matched, frame_shift: shift }: ShotViewClubAgreement): string {
+  if (matched === 0) {
+    return `Check: the replay’s club track goes through none of the board’s ${total} club points. On this shot the replay is not what the board did: go by the red diamonds.`;
+  }
+  const apart =
+    shift === -1
+      ? ' They agree one frame earlier than the board’s record places them, so the diamonds are drawn one frame later than the line.'
+      : '';
+  return matched === total
+    ? `Check: the replay’s club track goes through all ${total} of the board’s own club points, so up to the fire the replay did what the board did.${apart}`
+    : `Check: the replay’s club track goes through ${matched} of the board’s ${total} club points.${apart}`;
+}
+
 function describe(series: Series, point: ShotViewPoint, binWidthM: number): string {
   return `${series.label}: ${(point.range_bin * binWidthM).toFixed(2)} m at ${point.t_ms.toFixed(1)} ms`;
 }
@@ -274,16 +318,21 @@ function Chart({
       </g>
       {series.map((entry) => (
         <g key={entry.key} data-series={entry.key}>
-          {entry.joined && entry.points.length > 1 ? (
-            <polyline
-              points={entry.points
-                .map((point) => `${x(point.range_bin).toFixed(1)},${y(point.t_ms).toFixed(1)}`)
-                .join(' ')}
-              fill="none"
-              stroke={entry.color}
-              strokeWidth={2}
-            />
-          ) : null}
+          {entry.joined
+            ? runsOf(entry.points)
+                .filter((run) => run.length > 1)
+                .map((run, index) => (
+                  <polyline
+                    key={`run${index}`}
+                    points={run
+                      .map((point) => `${x(point.range_bin).toFixed(1)},${y(point.t_ms).toFixed(1)}`)
+                      .join(' ')}
+                    fill="none"
+                    stroke={entry.color}
+                    strokeWidth={2}
+                  />
+                ))
+            : null}
           {entry.points.map((point, index) => (
             <g key={index}>
               <title>{describe(entry, point, view.bin_width_m)}</title>
@@ -330,9 +379,12 @@ function Legend({
         <li key={entry.key} data-legend={entry.key}>
           <Swatch>
             {entry.joined ? <line x1={1} x2={21} y1={6} y2={6} stroke={entry.color} strokeWidth={2} /> : null}
-            <MarkerShape marker={entry.marker} x={11} y={6} color={entry.color} />
+            <MarkerShape marker={entry.marker} x={11} y={6} color={entry.color} swatch />
           </Swatch>
           {entry.label} <span className="shot-view__count">{entry.points.length}</span>
+          {entry.joined && runsOf(entry.points).length > 1 ? (
+            <span className="shot-view__count">in {runsOf(entry.points).length} runs</span>
+          ) : null}
         </li>
       ))}
       {rules.map((rule) => (
@@ -358,7 +410,7 @@ function Legend({
 
 /** Where each thing on the map comes from, in words: the board's record and the replay are not the same. */
 function Sources({ view }: { view: ShotView }) {
-  const { board, replay } = view;
+  const { board, replay, club_agreement: agreement } = view;
   const status = replay?.ok && replay.status ? Object.entries(replay.status) : [];
   return (
     <>
@@ -373,6 +425,17 @@ function Sources({ view }: { view: ShotView }) {
           ? 'Targets, club track and ball track are the firmware’s C code replayed on this dump (“C”), as the dump viewer does. The replay starts cold, so it can differ from what the board did.'
           : `The firmware replay did not run here, so only the map and the board’s record are drawn: ${replay?.error ?? 'no reason given'}`}
       </p>
+      {agreement && agreement.board_points > 0 ? (
+        <p
+          className="debug-panel__hint"
+          data-source="agreement"
+          data-agreement={
+            agreement.matched === 0 ? 'none' : agreement.matched === agreement.board_points ? 'all' : 'part'
+          }
+        >
+          {agreementText(agreement)}
+        </p>
+      ) : null}
       {replay?.ok && !known(replay.fired_ms) ? (
         <p className="debug-panel__hint" data-source="no-replay-fire">
           The replayed trigger did not fire on this dump, so no “C trigger fired” line is drawn.

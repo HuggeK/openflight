@@ -257,6 +257,7 @@ export const SHOT_VIEW_TOPIC: InfoTopic = {
     'The dump viewer’s main view for the last shot: range across, time up, and the colour is how much moved in that range bin in that frame. Things that stand still cancel.',
     'Grey rings are the targets the firmware picked out. The green line is what it took for the club, the blue line what it took for the ball.',
     'Those are the firmware’s C code run again on this shot’s dump, on the Pi, after the shot is out. Red diamonds are different: they are the club points the board itself kept when it fired.',
+    'The replay sees only the few frames the dump kept, so it is not always what the board did. The “Check” line under the map counts how many of the board’s own club points the replay’s club track goes through: that is how far to trust it on this shot.',
     'It is drawn only when the shot’s dump was read back and saved, which needs --debug.',
   ],
   docs: [

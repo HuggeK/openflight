@@ -93,6 +93,18 @@ export interface DebugShotLog {
 export interface ShotViewPoint {
   t_ms: number;
   range_bin: number;
+  /** Club points only: the dump frame, and which acquisition of the track the point belongs to. */
+  frame?: number;
+  segment?: number;
+}
+
+/** The replay's club track checked against the board's own club points. */
+export interface ShotViewClubAgreement {
+  board_points: number;
+  /** How many of them the replay's club track also took. */
+  matched: number;
+  /** -1 when they agree one frame earlier than the board's record places them. */
+  frame_shift: number;
 }
 
 /** What the board itself recorded about its fire (the dump's fire record). */
@@ -142,6 +154,8 @@ export interface ShotView {
   tee_bin: number | null;
   board: ShotViewBoard | null;
   replay: ShotViewReplay;
+  /** Null without a fire record or a replay to compare. */
+  club_agreement?: ShotViewClubAgreement | null;
 }
 
 export interface ShotViewStatus {

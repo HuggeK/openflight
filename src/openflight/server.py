@@ -4865,14 +4865,16 @@ def _emit_debug_shot_view(shot_timestamp: str, dump_path: str) -> None:
 
         raw = Path(dump_path).read_bytes()
         if mock_mode:
-            # A recording is replayed as the dump viewer opens it: with its
-            # folder manifest's settings, not this kiosk's.
+            # A recording is replayed as the dump viewer opens it: with the
+            # settings its session log, its own fire record and its folder's
+            # manifest give, not this kiosk's.
             from .iwr6843.dump_viewer import (  # pylint: disable=import-outside-toplevel
                 ViewerOptions,
-                manifest_options,
+                session_context,
             )
 
-            recorded = ViewerOptions.for_recording(manifest_options(Path(dump_path)))
+            context = session_context(Path(dump_path)) or {}
+            recorded = ViewerOptions.for_recording(context.get("defaults") or {})
             payload["view"] = build_shot_view(raw, options=recorded)
             # The UI says so: this is not the simulated shot's own radar data.
             payload["recording"] = Path(dump_path).name

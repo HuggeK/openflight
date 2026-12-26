@@ -185,7 +185,7 @@ class TestDebugShotEvent:
         assert seen["kwargs"] == {"iwr_config": {"self_trigger": "triggerCfg 42 1 1"}}
 
     def test_a_mock_picture_names_its_recording(self, monkeypatch, tmp_path):
-        from openflight.iwr6843 import shot_view
+        from openflight.iwr6843 import dump_viewer, shot_view
         from openflight.iwr6843.dump_viewer import ViewerOptions
 
         dump = tmp_path / "recorded.l3dump"
@@ -196,7 +196,14 @@ class TestDebugShotEvent:
             seen.update(kwargs)
             return {"n_frames": 24}
 
+        def context(path):
+            # What the dump viewer works out for a recording: its session log,
+            # its own fire record and its folder's manifest.
+            seen["context_for"] = path.name
+            return {"session_file": None, "defaults": {"tee_bin": 41, "snr": 3.0}}
+
         monkeypatch.setattr(shot_view, "build_shot_view", build)
+        monkeypatch.setattr(dump_viewer, "session_context", context)
         monkeypatch.setattr(server_module, "mock_mode", True)
 
         server_module._emit_debug_shot_view("2026-12-25T11:02:03", str(dump))
@@ -205,9 +212,12 @@ class TestDebugShotEvent:
         # The UI labels it: the picture is a recording, not the simulated shot.
         assert payload["recording"] == "recorded.l3dump"
         assert payload["state"] == "ready"
-        # Replayed with the recording's own settings, never this kiosk's.
-        assert set(seen) == {"options"}
+        # Replayed with the recording's own settings, as the dump viewer opens
+        # it, never with this kiosk's.
+        assert set(seen) == {"options", "context_for"}
+        assert seen["context_for"] == "recorded.l3dump"
         assert isinstance(seen["options"], ViewerOptions)
+        assert (seen["options"].tee_bin, seen["options"].snr) == (41, 3.0)
 
     def test_a_picture_that_cannot_be_built_is_sent_as_an_error(self, monkeypatch, tmp_path):
         monkeypatch.setattr(server_module, "mock_mode", False)

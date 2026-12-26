@@ -93,6 +93,62 @@ def _points(points) -> list[dict]:
     return [{"t_ms": _ms(p.timestamp_us), "range_bin": _bin(p.range_bin)} for p in points]
 
 
+def _club_points(result: fr.ReplayResult) -> list[dict]:
+    """The club track's points, each with the acquisition it belongs to.
+
+    Within one capture the track is dropped and acquired again, often on
+    something else (the follow-through, a leg, the ball). ``segment`` counts
+    the acquisitions so the picture draws each run as its own line instead of
+    one line from track to track.
+    """
+    segment = 0
+    segment_at: dict[int, int] = {}
+    for frame in result.frames:
+        if frame.track_why == "acquired":
+            segment += 1
+        segment_at[frame.frame] = segment
+    return [
+        {**point, "frame": summary.frame, "segment": segment_at.get(summary.frame, 0)}
+        for point, summary in zip(_points(result.points), result.points)
+    ]
+
+
+# A board point and a replay point are the same point when they agree this closely (bins).
+_SAME_POINT_BINS = 0.05
+
+
+def _club_agreement(board: dict | None, replay: dict) -> dict | None:
+    """How many of the board's own club points the replay's club track also took.
+
+    The replay starts cold on the few frames the dump kept, so its club track
+    is only what the board did when this says so. A board point counts when
+    the replay took the same bin on the same dump frame; ``frame_shift`` is -1
+    when they agree one frame earlier instead, which happens on captures where
+    the board's frame stamp runs one ahead of the frame the dump holds.
+
+    None when there is nothing to compare: no fire record, no points in it, or
+    no replay.
+    """
+    if not board or not board.get("points") or not replay.get("ok"):
+        return None
+    club = {point["frame"]: point["range_bin"] for point in replay["club_points"]}
+
+    def matched(shift: int) -> int:
+        return sum(
+            1
+            for point in board["points"]
+            if point["frame"] + shift in club
+            and abs(club[point["frame"] + shift] - point["range_bin"]) <= _SAME_POINT_BINS
+        )
+
+    same, earlier = matched(0), matched(-1)
+    return {
+        "board_points": len(board["points"]),
+        "matched": max(same, earlier),
+        "frame_shift": -1 if earlier > same else 0,
+    }
+
+
 def _replay_section(raw: bytes, options: ViewerOptions) -> dict:
     """The firmware C replayed over the dump: its targets, club and ball."""
     with _REPLAY_LOCK:
@@ -110,7 +166,7 @@ def _replay_section(raw: bytes, options: ViewerOptions) -> dict:
     return {
         "ok": True,
         "targets": targets,
-        "club_points": _points(result.points),
+        "club_points": _club_points(result),
         "ball_points": _points(p for p in result.ball_points if p.held),
         "ball_dropped": _points(p for p in result.ball_points if not p.held),
         "fired_frame": fired,
@@ -160,6 +216,8 @@ def build_shot_view(
     if options is None:
         options = viewer_options(meta, iwr_config)
     cells = [value for row in grid["mti_db"] for value in row if value is not None]
+    board = _board_section(meta)
+    replayed = _guarded_replay(raw, options) if replay else {"ok": False, "error": "replay not run"}
     return {
         "n_frames": int(meta["n_frames"]),
         "timestamps_ms": [_ms(t) for t in fr.frame_timestamps_us(meta)],
@@ -171,10 +229,10 @@ def build_shot_view(
         # The frame the board froze on: the frames before it are from before the fire.
         "freeze_frame": fr.freeze_frame(meta),
         "tee_bin": tee_bin_for(options),
-        "board": _board_section(meta),
-        "replay": _guarded_replay(raw, options)
-        if replay
-        else {"ok": False, "error": "replay not run"},
+        "board": board,
+        "replay": replayed,
+        # The replay checked against the board's own record, for this shot.
+        "club_agreement": _club_agreement(board, replayed),
     }
 
 

@@ -28,7 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   replayed on the Pi, with where it fired and where it put impact. The club
   points the board itself kept when it fired (the dump's fire record) are
   drawn as their own marks, and the firmware's status lines are listed under
-  the map. The server sends the picture on a new `debug_shot_view` socket
+  the map. Because the replay starts cold on the few frames the dump kept, a
+  check line says for each shot how many of the board's own club points the
+  replay's club track goes through, and each acquisition of the club track
+  is drawn as its own line. The server sends the picture on a new `debug_shot_view` socket
   event once the shot is out, so the shot is not held up. The replay needs a
   C compiler and the `firmware/` folder; without them the map and the
   board's record are still drawn. `--mock-iwr6843-dump PATH` draws a recorded

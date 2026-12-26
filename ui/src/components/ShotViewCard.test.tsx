@@ -224,6 +224,55 @@ describe('ShotViewCard', () => {
     expect(render({ state: 'ready', view })).not.toContain('data-source="recording"');
   });
 
+  it('draws each acquisition of the club track as its own line, never one line from track to track', () => {
+    // The club comes in (acquisition 1), then the track is acquired again far out, twice.
+    const club_points = [
+      { t_ms: 0, range_bin: 40.5, frame: 0, segment: 1 },
+      { t_ms: 2, range_bin: 41.5, frame: 1, segment: 1 },
+      { t_ms: 4, range_bin: 42.5, frame: 2, segment: 1 },
+      { t_ms: 6, range_bin: 44, frame: 3, segment: 2 },
+      { t_ms: 6, range_bin: 43, frame: 3, segment: 3 },
+    ];
+    const html = render({ state: 'ready', view: { ...view, replay: { ...view.replay, club_points } } });
+
+    const club = layer(html, 'data-series="club"');
+    // One line, through the three points of the first run; the lone points get a mark and no line.
+    expect(count(club, /<polyline/g)).toBe(1);
+    expect(count(club.match(/points="([^"]*)"/)![1], / /g)).toBe(2);
+    expect(count(club, /<circle/g)).toBe(5);
+    expect(html).toContain(
+      'club track <span class="shot-view__count">5</span><span class="shot-view__count">in 3 runs</span>'
+    );
+    // The ball track has no acquisitions to tell apart: one line, no run count.
+    expect(count(layer(html, 'data-series="ball"'), /<polyline/g)).toBe(1);
+    expect(html).toContain('ball track <span class="shot-view__count">2</span></li>');
+  });
+
+  it('says for this shot how far the replay’s club track is what the board did', () => {
+    const check = (club_agreement: ShotView['club_agreement']) =>
+      render({ state: 'ready', view: { ...view, club_agreement } });
+
+    const all = check({ board_points: 6, matched: 6, frame_shift: 0 });
+    expect(all).toContain('data-agreement="all"');
+    expect(all).toContain('goes through all 6 of the board’s own club points');
+    expect(all).not.toContain('one frame earlier');
+
+    const shifted = check({ board_points: 7, matched: 6, frame_shift: -1 });
+    expect(shifted).toContain('data-agreement="part"');
+    expect(shifted).toContain('goes through 6 of the board’s 7 club points.');
+    expect(shifted).toContain('the diamonds are drawn one frame later than the line');
+
+    const none = check({ board_points: 3, matched: 0, frame_shift: 0 });
+    expect(none).toContain('data-agreement="none"');
+    expect(none).toContain('goes through none of the board’s 3 club points');
+    expect(none).toContain('go by the red diamonds');
+
+    // Nothing to compare: no line at all.
+    for (const nothing of [null, undefined, { board_points: 0, matched: 0, frame_shift: 0 }]) {
+      expect(check(nothing)).not.toContain('data-source="agreement"');
+    }
+  });
+
   it('draws a separate aim line when the replay aims off the tee', () => {
     const html = render({ state: 'ready', view: { ...view, replay: { ...view.replay, aim_bin: 44 } } });
 
